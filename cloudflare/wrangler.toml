@@ -1,0 +1,23 @@
+# Sharmota Worker API — deploy with:  npx wrangler deploy
+# Full parameter list: see ../CF_PARAMS.md
+name = "sharmota-api"
+main = "worker.js"
+compatibility_date = "2024-11-01"
+
+# ── D1 ────────────────────────────────────────────────────────
+# 1) npx wrangler d1 create sharmota-db
+# 2) Paste the returned database_id below
+# 3) npx wrangler d1 execute sharmota-db --remote --file=./schema.sql
+[[d1_databases]]
+binding = "DB"
+database_name = "sharmota-db"
+database_id = "PASTE_DATABASE_ID_FROM_CREATE_OUTPUT"
+
+[vars]
+CACHE_TTL_SEC = "1209600"   # 14 days — reuse cached results, 0 probes
+# Optional Stage-2 verifier API (MillionVerifier / Reoon / ZeroBounce…):
+# VERIFIER_API_URL = "https://api.example-verifier.com/v1/verify"
+# (set the key as a secret: npx wrangler secret put VERIFIER_API_KEY)
+
+# Secret (never put in this file):
+# npx wrangler secret put WORKER_SECRET
