@@ -11,7 +11,7 @@
 // • Never probe addresses you didn't collect legitimately, keep it
 //   slow, and expect ISPs to rate-limit/block you.
 // • This is why the main app is client-side (MX + syntax + risk)
-//   and deployable free on Cloudflare Pages.
+//   and deployable free on Cloudflare Workers static assets.
 // ─────────────────────────────────────────────────────────────
 import net from 'node:net';
 import dns from 'node:dns/promises';

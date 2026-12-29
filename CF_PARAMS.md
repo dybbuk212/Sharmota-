@@ -1,139 +1,194 @@
-# ☁️ Sharmota — Cloudflare Parameters (exact values)
+# ☁️ Sharmota — Cloudflare Parameters
 
-Two modes. **Mode A works instantly with zero parameters.** Mode B adds true SMTP probing.
+Repository: **`dybbuk212/Sharmota-`**  
+Recommended deployment: **Cloudflare Worker with static assets** using the root `wrangler.json`.
 
-| | Mode A — Static app only (default) | Mode B — + Worker, D1 & SMTP VPS |
-|---|---|---|
-| What you deploy | This React app on Cloudflare **Pages** | Pages **+ Worker API + D1** + Python worker on a VPS |
-| Checking | Syntax + live MX + typo/disposable/provider (in the browser) | Everything in A, **plus real SMTP `RCPT TO`** probes |
-| Parameters needed | None | Tables below |
+Two operating modes:
+
+- **Mode A** works immediately with zero parameters.
+- **Mode B** adds the included Worker API + D1 and an optional VPS SMTP prober.
 
 ---
 
-## Mode A — Pages parameters
+## Mode A — static app (default)
 
-GitHub repo → Cloudflare **Workers & Pages → Create → Pages → Connect to Git**:
+### `wrangler.json`
 
-| Parameter | Value |
+| Parameter | Value | Meaning |
+|---|---|---|
+| `name` | `sharmota` | Worker name; must match the Cloudflare dashboard Worker name |
+| `compatibility_date` | `2025-04-01` | Stable Workers runtime date |
+| `assets.directory` | `./dist` | Vite production output |
+| `assets.not_found_handling` | `single-page-application` | Direct visits/refreshes serve `index.html` |
+
+### Cloudflare Workers Builds (Git integration)
+
+Cloudflare dashboard → **Workers & Pages → Create → Workers → Connect to Git**.
+
+| Setting | Value |
+|---|---|
+| Git repository | `dybbuk212/Sharmota-` |
+| Git branch | `main` |
+| Root directory | `/` |
+| Build command | `npm run build` |
+| Deploy command | `npx wrangler deploy` |
+| Node version | `22` (`.nvmrc`) |
+| Build variables / secrets | none |
+| Worker name | `sharmota` (from `wrangler.json`) |
+
+Do **not** add a second build/deploy step in GitHub Actions. Cloudflare Workers Builds handles deployment after the build. The included GitHub Actions workflow only verifies `npm ci`, `npm run build`, and `wrangler deploy --dry-run`.
+
+### Local validation
+
+```bash
+npm ci
+npm run build
+npx wrangler deploy --dry-run --outdir /tmp/sharmota-dry-run
+npx wrangler login
+npx wrangler deploy
+```
+
+### Optional legacy Pages deployment
+
+If you prefer Cloudflare Pages instead of Workers:
+
+| Setting | Value |
 |---|---|
 | Project name | `sharmota` |
-| Root directory | `/` (this folder) |
+| Production branch | `main` |
+| Root directory | `/` |
 | Framework preset | Vite |
-| **Build command** | `npm run build` |
-| **Build output directory** | `dist` |
-| Node version | `20` (already in `.nvmrc`) |
-| Environment variables | *(none required)* |
+| Build command | `npm run build` |
+| Build output directory | `dist` |
+| Node version | `22` |
+| Environment variables | none |
 
-Result: `https://sharmota.pages.dev` — every `git push` auto-deploys.
+The root `wrangler.json` is for Workers; Pages Git integration can use the dashboard settings above.
 
 ---
 
-## Mode B — Worker + D1 parameters
+## Mode B — Worker API + D1
 
-All commands run inside the `cloudflare/` folder:
+All commands below run inside `cloudflare/`.
+
+### 1. Create D1
 
 ```bash
 cd cloudflare
 npx wrangler login
-
-# 1. Create the D1 (SQLite) database — copy the database_id it prints
 npx wrangler d1 create sharmota-db
-
-# 2. Paste that id into wrangler.toml  →  database_id = "..."
-#    (already set: name=sharmota-api, binding=DB, database_name=sharmota-db)
-
-# 3. Create tables
-npx wrangler d1 execute sharmota-db --remote --file=./schema.sql
-
-# 4. Secret shared with your Python worker (only Worker ↔ VPS traffic)
-npx wrangler secret put WORKER_SECRET        # enter a long random value
-
-# 5. Deploy the API
-npx wrangler deploy
-# → prints your URL, e.g. https://sharmota-api.YOURACCOUNT.workers.dev
 ```
 
-### Worker (`wrangler.toml`) parameters
+Copy the returned `database_id` into `cloudflare/wrangler.toml`.
+
+### 2. Create tables
+
+```bash
+npx wrangler d1 execute sharmota-db --remote --file=./schema.sql
+```
+
+### 3. Set the worker secret
+
+```bash
+npx wrangler secret put WORKER_SECRET --config wrangler.toml
+```
+
+Use a long random value. Never commit it.
+
+### 4. Deploy the API
+
+```bash
+npx wrangler deploy --config wrangler.toml
+```
+
+The command prints a URL such as:
+
+```text
+https://sharmota-api.YOURACCOUNT.workers.dev
+```
+
+### `cloudflare/wrangler.toml`
 
 | Parameter | Value | Meaning |
 |---|---|---|
-| `name` | `sharmota-api` | Worker name / subdomain |
+| `name` | `sharmota-api` | API Worker name |
 | `main` | `worker.js` | Entry point |
-| `compatibility_date` | `2024-11-01` | Runtime version |
-| `d1_databases[].binding` | `DB` | Binding name used in code as `env.DB` |
-| `d1_databases[].database_name` | `sharmota-db` | Your D1 name |
-| `d1_databases[].database_id` | *(from `d1 create`)* | Paste after step 1 |
-| `vars.CACHE_TTL_SEC` | `1209600` | 14 days — cached results cost 0 probes (`0` = never cache) |
-| Secret `WORKER_SECRET` | long random string | `Authorization: Bearer …` for worker endpoints only |
-| *(optional)* `vars.VERIFIER_API_URL` | `https://api.example-verifier.com/v1/verify` | Stage-2b verifier API (no VPS) |
-| *(optional)* Secret `VERIFIER_API_KEY` | your API key | Used with the URL above |
+| `compatibility_date` | `2025-04-01` | Stable Workers runtime date |
+| `d1_databases[].binding` | `DB` | Binding used as `env.DB` |
+| `d1_databases[].database_name` | `sharmota-db` | D1 database name |
+| `d1_databases[].database_id` | output of `d1 create` | Paste after step 1 |
+| `vars.CACHE_TTL_SEC` | `1209600` | 14 days; cached results cost 0 probes |
+| secret `WORKER_SECRET` | long random string | Auth for worker-only endpoints |
+| optional `VERIFIER_API_URL` | `https://api.example-verifier.com/v1/verify` | Stage-2b HTTP verifier |
+| optional secret `VERIFIER_API_KEY` | your API key | Used with the URL above |
 
 ### API routes
 
-| Route | Who calls it | Auth |
+| Route | Caller | Auth |
 |---|---|---|
-| `POST /api/verify` `{emails:[…]}` → `{jobId,total}` | React app | public (Stage-1 pre-filter runs here) |
-| `GET /api/verify/:jobId` → `{counts,items}` | React app (polls every 3s) | public |
-| `GET /api/worker/pending?limit=10` | Python VPS worker | `Bearer WORKER_SECRET` |
-| `POST /api/worker/result` `{id,email,domain,status,smtp_code,reason}` | Python VPS worker | `Bearer WORKER_SECRET` |
-| `POST /api/verify/run` | you / cron (Stage-2b only) | `Bearer WORKER_SECRET` |
-| `GET /api/health` | anyone | — |
+| `POST /api/verify` | React app | public; Stage-1 pre-filter |
+| `GET /api/verify/:jobId` | React app polling | public |
+| `GET /api/worker/pending?limit=10` | VPS Python worker | `Bearer WORKER_SECRET` |
+| `POST /api/worker/result` | VPS Python worker | `Bearer WORKER_SECRET` |
+| `POST /api/verify/run` | you / cron, Stage-2b only | `Bearer WORKER_SECRET` |
+| `GET /api/health` | anyone | none |
 
-Statuses everywhere: `valid` · `soft_bounce` · `hard_bounce` · `unknown` · `pending`.
-SMTP mapping: `250 → valid`, `4xx → soft_bounce`, `5xx → hard_bounce`.
+Backend statuses: `valid`, `soft_bounce`, `hard_bounce`, `unknown`, `pending`.
 
-### Connect the frontend (Mode B)
+SMTP mapping: `250` → valid, `4xx` → soft bounce, `5xx` → hard bounce.
 
-Set **one** Pages environment variable, then redeploy:
+### Connect the frontend
 
-| Parameter | Value |
-|---|---|
-| `VITE_API_BASE` | `https://sharmota-api.YOURACCOUNT.workers.dev` |
+Set this build variable on the static Worker/Pages project, then redeploy:
 
-…or just paste the Worker URL into the app's API box (CSV tab → “send to Sharmota API”) — it's stored in the browser only.
+```dotenv
+VITE_API_BASE=https://sharmota-api.YOURACCOUNT.workers.dev
+```
+
+Or use the UI:
+
+1. Open **Bounce Checker**.
+2. Enable **Mode B — use Cloudflare Worker + D1 API**.
+3. Paste the Worker URL.
+4. Click **Test API**.
+5. Load a list and click **Run check**.
+
+The URL is saved in browser local storage only. No Worker secret is needed by the frontend.
 
 ---
 
-## Mode B (VPS SMTP worker) parameters
+## Mode B — VPS SMTP worker
 
-On any server/VPS **with outbound port 25 open** (most home ISPs and some clouds block it):
+Cloudflare cannot open port 25, so real `RCPT TO` probes run on a VPS with outbound port 25.
 
 ```bash
 pip install requests dnspython
 export CF_WORKER_URL="https://sharmota-api.YOURACCOUNT.workers.dev"
-export WORKER_SECRET="same value as wrangler secret WORKER_SECRET"
-export FROM_ADDR="verify@yourdomain.com"      # domain you own (SPF/DKIM help)
+export WORKER_SECRET="same value as wrangler secret put WORKER_SECRET"
+export FROM_ADDR="verify@yourdomain.com"
 export EHLO_DOMAIN="yourdomain.com"
-nohup python3 verify_worker.py > sharmota.log 2>&1 &
+python3 cloudflare/verify_worker.py
 ```
 
-| Parameter | Value |
+| Variable | Value |
 |---|---|
-| `CF_WORKER_URL` | Your deployed Worker URL (no trailing slash needed) |
-| `WORKER_SECRET` | Must match the Worker secret exactly |
-| `FROM_ADDR` | `MAIL FROM` identity — use a domain you control |
-| `EHLO_DOMAIN` | Defaults to the `FROM_ADDR` domain |
+| `CF_WORKER_URL` | deployed API Worker URL, no trailing slash required |
+| `WORKER_SECRET` | exact Worker secret |
+| `FROM_ADDR` | a `MAIL FROM` address on a domain you control |
+| `EHLO_DOMAIN` | defaults to the `FROM_ADDR` domain |
 
-Built-in pacing: ~2–3s between Gmail/AOL probes, ~0.5–1s elsewhere. **Do not speed this up** — Gmail/AOL throttle by IP and will answer `421`/`450` (which we correctly record as *soft*, never hard) or block you.
+Built-in pacing: roughly 2–3 seconds between Gmail/AOL probes and 0.5–1 seconds elsewhere. Do not remove it.
 
-Known MX hosts used: Gmail `gmail-smtp-in.l.google.com` · AOL/Yahoo `mx-aol.mail.gm0.yahoodns.net`
-(also covers `aim.com`, `verizon.net`, `netscape.net`, `compuserve.com`).
+Known MX hosts:
+
+- Gmail: `gmail-smtp-in.l.google.com`
+- AOL/Yahoo: `mx-aol.mail.gm0.yahoodns.net`
 
 ---
 
-## Quick terminal checks (no app needed)
+## Costs and limits
 
-```bash
-dig +short MX aol.com          # → mx-aol.mail.gm0.yahoodns.net
-dig +short MX gmail.com        # → gmail-smtp-in.l.google.com
-
-{ sleep 1; echo "EHLO yourdomain.com"; sleep 1; echo "MAIL FROM:<verify@yourdomain.com>"
-  sleep 1; echo "RCPT TO:<target@aol.com>"; sleep 1; echo "QUIT"; } \
-  | nc -w 5 mx-aol.mail.gm0.yahoodns.net 25
-# 250 accepted · 4xx soft · 5xx hard
-```
-
-## Costs
-
-Pages + Worker + D1 free tier is plenty for Stage 1. The VPS is the only piece with a cost
-(any small VPS with port 25 open works) — or skip it with Stage-2b API mode, priced per check.
+- Static Worker assets, Worker API, and D1 have free tiers suitable for Stage 1.
+- A VPS is the only required paid piece for real SMTP probing.
+- Stage-2b can use a paid bulk-verification API instead of a VPS.
+- Gmail/AOL/Yahoo may return `421`/`450` under load. Sharmota records these as **soft**, never as a guessed hard bounce.
